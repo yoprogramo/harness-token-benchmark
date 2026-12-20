@@ -50,6 +50,8 @@ for run in $(seq 1 "$RUNS"); do
   ws="$ROOT/runs/$HARNESS/$TASK/run$run"
   rm -rf "$ws"; mkdir -p "$(dirname "$ws")"
   cp -r "$ROOT/tasks/$TASK/seed" "$ws"
+  # repo git fresco en el workspace: los harness rinden mejor con git
+  (cd "$ws" && git init -q && git add -A && git commit -qm "seed $TASK")
 
   LOG_FILE="$ws/usage.jsonl" LISTEN_PORT="$PORT" \
     UPSTREAM_BASE="$UPSTREAM_BASE" UPSTREAM_API_KEY="$UPSTREAM_API_KEY" \
