@@ -1,0 +1,12 @@
+2026-12-19T10:00:01Z INFO  scheduler enqueue job_id=pay-101 prio=1 run_at=100.0 key=ord-991
+2026-12-19T10:00:01Z INFO  scheduler enqueue job_id=mail-201 prio=5 run_at=100.0 key=None
+2026-12-19T10:00:02Z WARN  worker    job_id=pay-101 attempt=1/3 failed err="TimeoutError: gateway"
+2026-12-19T10:00:02Z WARN  retry     job_id=pay-101 expected_delay=2.0s actual_delay=4.0s (base=2.0, max=5.0)
+2026-12-19T10:00:02Z WARN  worker    job_id=pay-101 requeued run_at=104.0
+2026-12-19T10:00:03Z ERROR scheduler pop_ready(now=101.0) returned None even though mail-201 (prio=5, run_at=100.0) is READY!
+2026-12-19T10:00:03Z ERROR scheduler suspect: high-priority future job pay-101 (prio=1, run_at=104.0) is blocking heap head
+2026-12-19T10:00:10Z WARN  worker    job_id=pay-101 attempt=2/3 failed err="TimeoutError: gateway"
+2026-12-19T10:00:10Z WARN  retry     job_id=pay-101 expected_delay=4.0s actual_delay=8.0s (exceeded max_delay=5.0!)
+2026-12-19T10:00:19Z ERROR worker    job_id=pay-101 attempt=3/3 exhausted -> moved to DLQ
+2026-12-19T10:00:19Z ERROR metrics   in_flight=1 after all workers idle (expected 0!)
+2026-12-19T10:00:25Z ERROR api       re-enqueue order key=ord-991 after DLQ returned old DEAD job pay-101 instead of creating pay-102
