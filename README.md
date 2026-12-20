@@ -1,9 +1,9 @@
 # harness-token-benchmark
 
-Benchmark de COSTE EN TOKENS por harness, con el MISMO modelo, para continuar
-la comparativa de harness de yoprogramo.com (cline, opencode, pi vs claude code
-y codex). La tesis del post: el harness es una parte del coste — algunos
-queman 3-5x más tokens que otros para resolver la misma tarea.
+Benchmark de COSTE EN TOKENS por harness, con el MISMO modelo, para comparar
+harnesses (codex, pi, opencode, cline, etc.). La tesis: el harness es una parte
+determinante del coste — algunos queman 3-5x más tokens que otros para resolver
+la misma tarea, y la brecha cambia a medida que escala la complejidad.
 
 ## Principio de diseño
 
@@ -12,81 +12,101 @@ queman 3-5x más tokens que otros para resolver la misma tarea.
    proxy local (`proxy/token_proxy.py`) que reenvía al upstream real y registra
    en JSONL el `usage` EXACTO que devuelve el proveedor en cada request:
    prompt/completion tokens, tokens cacheados, nº de requests, latencia.
-2. **Un solo modelo, un solo precio.** Mismo modelo => mismo tokenizador y una
-   única tarifa en `runner/analyze.py`. Coste = tokens x tarifa, sin cuentas
-   raras entre proveedores.
-3. **Éxito objetivo.** Cada tarea tiene `validate.sh` (tests). El coste que
-   importa es el **coste por tarea resuelta**, no por run.
-4. **La complejidad ES el experimento.** En tareas complejas el harness
-   decide cuánto contexto reenvía, cuándo compacta, cuántas vueltas da: eso es
-   justo lo que se mide. Se controlan modelo, prompt, repo y permisos; se
-   acepta que temperatura/system-prompt no siempre son configurables (anótalo
-   como limitación en el post).
+2. **Un solo modelo desde `.env`, forzado en el cable.** El archivo `.env`
+   define `MODEL_API_ID`, `MODEL_API_URL` y `MODEL_API_TOKEN`. El proxy lee
+   `.env` automáticamente y reescribe el campo `model` saliente a
+   `MODEL_API_ID` (además de inyectar `stream_options.include_usage=true` en
+   streaming) para garantizar que todos los harness golpeen exactamente el mismo
+   modelo final.
+3. **Éxito objetivo e inalterable.** Cada tarea tiene `validate.sh` que ejecuta
+   los tests del repo + tests de evaluación ocultos (`eval_tests/`), y verifica
+   que los tests protegidos no hayan sido modificados. El titular es el
+   **coste por tarea resuelta (`$/éxito`)**, no por run.
+4. **Dificultad creciente.** Las 5 tareas escalan desde un bug de 1 línea hasta
+   concurrencia multihilo + optimización algorítmica con umbral de latencia.
 
 ## Estructura
 
-    proxy/token_proxy.py    proxy OpenAI-compatible con log de usage (stdlib)
-    tasks/task-*/           seed/ (repo con bug), prompt.md, validate.sh
-    runner/run_bench.sh     HARNESS x TASK x RUNS con entorno fresco por run
-    runner/analyze.py       tabla: tokens, requests, coste/run y $/éxito
+    .env                    configuración del modelo final (ignorado por git)
+    .env.example            plantilla de variables MODEL_*
+    proxy/env_config.py     carga de .env y normalización de URLs upstream
+    proxy/token_proxy.py    proxy OpenAI-compatible con log de usage y force model
+    tasks/task-*/           seed/ (repo), prompt.md, validate.sh, eval_tests/
+    runner/load_env.sh      helper bash para cargar .env y localizar pytest
+    runner/run_bench.sh     HARNESS x TASK(s) x RUNS con entorno y config aislados
+    runner/run_suite.sh     ejecuta la matriz HARNESSES x TASKS x RUNS + analyze.py
+    runner/analyze.py       tabla por tarea y resumen acumulado por harness
     tests/                  mock upstream + prueba end-to-end del proxy
     runs/                   SALIDA: usage.jsonl y results.jsonl (no versionar)
 
-## Setup (una vez)
+## Configuración (`.env`)
 
-    uv venv .venv && uv pip install pytest --python .venv/bin/python   # para validate.sh
-    export UPSTREAM_BASE=https://openrouter.ai/api/v1   # o el proveedor que sea
-    export UPSTREAM_API_KEY=sk-...
-    export MODEL=<id-del-modelo>                        # p.ej. anthropic/claude-sonnet-4.5
+Copia `.env.example` a `.env` y define las variables `MODEL_*`:
 
-### Configurar cada harness contra el proxy
+```env
+MODEL_API_TOKEN=sk-...
+MODEL_API_URL=https://api.example.com/v1/chat/completions
+MODEL_API_ID=org/modelo-ejemplo
 
-Todos usan como API key el NOMBRE del harness (el proxy lo usa para
-identificar quién consume; la key real va por otra parte):
+# Opcional: tarifas $/Mtok para runner/analyze.py (pon 0 para modelos locales)
+# MODEL_PRICE_INPUT=3.0
+# MODEL_PRICE_CACHED_INPUT=0.30
+# MODEL_PRICE_OUTPUT=15.0
+```
 
-- **pi**: `models.json` del agent-dir (o del proyecto):
-  ```json
-  { "providers": { "bench": {
-      "baseUrl": "http://127.0.0.1:8099/v1",
-      "api": "openai-completions",
-      "apiKey": "pi",
-      "models": [ { "id": "<MODEL>" } ] } } }
-  ```
-- **codex**: `run_bench.sh` ya lo inyecta con flags `-c model_provider=bench`.
-- **opencode**: `opencode.json` con provider `bench` (baseUrl del proxy, API key "opencode").
-- **cline**: settings de API Provider en modo OpenAI-compatible, baseUrl del proxy, key "cline".
-- **claude code**: habla protocolo Anthropic (/v1/messages), no OpenAI. Opción
-  A: LiteLLM (`litellm --config`) haciendo de traductor delante del upstream.
-  Opción B (más honesta para el post): comparar solo los 4 agnósticos de
-  modelo en fase 1 y dejar claude code para fase 2.
+> `MODEL_API_URL` acepta tanto la URL completa del endpoint
+> (`https://.../v1/chat/completions`) como una URL base (`https://.../v1`).
+> El proxy normaliza la ruta para no duplicar `/v1` ni `/chat/completions`.
+
+### Setup único
+
+```bash
+uv venv .venv && uv pip install pytest --python .venv/bin/python
+bash tests/test_proxy.sh   # sanity del proxy sin gastar tokens
+```
+
+### Harnesses soportados automáticamente por `run_bench.sh`
+
+`runner/run_bench.sh` genera configuraciones aisladas por harness apuntando al
+proxy local (`http://127.0.0.1:$PORT/v1`) con el modelo `MODEL_API_ID` de `.env`
+sin tocar tu configuración global:
+
+- **`codex`**: flags `-c model_provider=bench ... -m "$MODEL"`
+- **`pi`**: `--agent-dir` aislado con `models.json` generado dinámicamente
+- **`opencode`**: `OPENCODE_CONFIG` aislado con `opencode.json` generado dinámicamente
+- **`cline`**: `--config` aislado autenticado contra el proxy como proveedor `openai`
+
+## Batería de pruebas (dificultad creciente)
+
+| Nivel | Tarea | Tipo | Qué mide en el harness |
+|---:|---|---|---|
+| 1 | `task-1-bugfix` | Bug puntual (1 línea, 3 módulos) | Overhead base del harness (system prompt, lectura mínima, 1 edición) |
+| 2 | `task-2-feature-crossfile` | Feature cross-file (`Decimal`, cupones combinables, IVA tras descuento, JSON) | Diseño multi-archivo, reglas de negocio y casos borde contables |
+| 3 | `task-3-debug-multiroot` | Debugging con `logs/incident.log` y 3 causas raíz en 4 módulos | Correlación de logs + código, iteración en el bucle agéntico |
+| 4 | `task-4-refactor-architecture` | Refactor modular (`proration.py`, `audit.py`) + prorrateo y créditos con 100% compatibilidad | Gestión de contexto largo, edición multi-archivo segura con tests verdes |
+| 5 | `task-5-perf-concurrency` | Índice invertido TF-IDF + caché LRU O(1) + concurrencia thread-safe (< 0.6s) | Razonamiento algorítmico, sincronización sin deadlocks, verificación bajo carga |
 
 ## Ejecutar y analizar
 
-    bash tests/test_proxy.sh                 # sanity del proxy, sin gastar tokens
-    HARNESS=codex RUNS=3 ./runner/run_bench.sh
-    HARNESS=pi   RUNS=3 ./runner/run_bench.sh
-    python3 runner/analyze.py
+```bash
+# Un harness en una tarea concreta (lee .env automáticamente)
+HARNESS=codex TASK=task-1-bugfix RUNS=3 ./runner/run_bench.sh
 
-Tabla resultante: runs, tasa de éxito, requests, tokens in/out/cached,
-coste/run y **coste por tarea resuelta**.
+# Un harness en toda la escalera de dificultad
+HARNESS=pi TASK=all RUNS=3 ./runner/run_bench.sh
 
-## Metodología recomendada para el post
+# Comparativa completa entre varios harnesses en todas las tareas
+HARNESSES="codex pi opencode cline" TASKS=all RUNS=3 ./runner/run_suite.sh
 
-- N>=3-5 runs por combinación: la varianza entre runs es grande (un run
-  desquiciado del harness puede duplicar el gasto).
-- Batería de tareas complejas (3-4): bug con causa raíz no obvia (task-1),
-  feature cross-file, refactor con tests verdes, debugging con logs. Las tres
-  primeras escalan la complejidad; la gracia es ver si el ranking cambia con
-  la complejidad.
-- Reportar SIEMPRE: tokens cacheados aparte (los harness compactan/cachéan de
-  forma muy distinta), nº de requests (vueltas del bucle agéntico) y tasa de
-  éxito. El titular es el $ por tarea resuelta.
-- Limitaciones que conviene declarar: temperatura y reintentos del upstream no
-  son controlables desde el proxy; claude code solo entra vía traductor; los
-  planes por suscripción (Pro/Max) no son comparables a tarifa por token.
+# Ver tabla detallada + resumen acumulado por harness
+python3 runner/analyze.py
+```
 
-## Nota sobre caché del proxy
+## Metodología recomendada
 
-El proxy hace streaming passthrough en vivo, así que no cambia el TF de los
-harness (el wall-clock de results.jsonl es válido como métrica secundaria).
-El registro del usage se hace tras cerrar el stream.
+- **N >= 3 runs por combinación**: la varianza entre runs es grande.
+- **Reportar siempre**: tokens cacheados aparte, nº de requests (vueltas del
+  bucle agéntico), tasa de éxito por nivel de dificultad y **`$/éxito`**.
+- **Sobrescritura puntual**: cualquier variable exportada en shell (`MODEL`,
+  `UPSTREAM_BASE`, `UPSTREAM_API_KEY`, `FORCE_MODEL=0`) tiene prioridad sobre
+  `.env` sin necesidad de editar el archivo.
