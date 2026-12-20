@@ -76,23 +76,32 @@ sin tocar tu configuración global:
 - **`opencode`**: `OPENCODE_CONFIG` aislado con `opencode.json` generado dinámicamente
 - **`cline`**: `--config` aislado autenticado contra el proxy como proveedor `openai`
 - **`claude-code`** (fase 2): `ANTHROPIC_BASE_URL` + `ANTHROPIC_MODEL` apuntando al
-  `proxy/anthropic_proxy.py`, que traduce el protocolo Messages de Anthropic
-  (claude code no habla OpenAI) hacia el mismo upstream y registra el mismo
-  `usage` en `usage.jsonl`. Verificado con `tests/test_anthropic_proxy.py`.
+  `proxy/anthropic_proxy.py`. Verificado con `tests/test_anthropic_proxy.py`.
 
-### claude code: por qué necesita un segundo proxy
+### claude code: por qué necesita un segundo proxy (aunque no traduzca nada)
 
 Los cuatro harness anteriores hablan OpenAI (chat completions / responses), así
-que el proxy es un passthrough que solo reescribe el campo `model`. Claude Code
-habla el protocolo **Anthropic Messages** (`/v1/messages`, `x-api-key`,
-eventos SSE propios, bloques `tool_use`, `cache_control`), por lo que el
-proxy-traductor convierte en ambas direcciones y también en streaming:
+que `token_proxy.py` es un passthrough que solo reescribe el campo `model`.
+Claude Code habla el protocolo **Anthropic Messages** (`/v1/messages`,
+`x-api-key`, eventos SSE propios, bloques `tool_use`, `cache_control`). Si tu
+motor de inferencia sirve además un modo Anthropic, el proxy de claude code
+también es un passthrough:
 
-  claude code --(/v1/messages, Anthropic)--> anthropic_proxy --(/v1/chat/completions, OpenAI)--> upstream
+  claude code --(/v1/messages, Anthropic)--> anthropic_proxy --(/v1/messages, Anthropic)--> upstream
 
-El `usage` registrado sigue siendo el crudo del upstream (formato OpenAI,
-incluidos los tokens cacheados), de modo que `runner/analyze.py` funciona sin
-cambios con los cinco harnesses.
+Requisito: `MODEL_API_URL` debe apuntar a un upstream que sirva `/v1/messages`.
+El proxy fuerza `MODEL_API_ID`, sustituye la key del harness por
+`MODEL_API_TOKEN` y registra el `usage` Anthropic que reporta el motor,
+normalizado al esquema OpenAI que ya consumen los demás harness y
+`runner/analyze.py` (el crudo se guarda en `usage_anthropic`).
+
+Nota métrica: Anthropic cuenta `input_tokens` excluyendo los cacheados y
+OpenAI los incluye en `prompt_tokens`; la normalización los cuadra, pero antes
+de publicar números conviene calibrar enviando la misma petición por
+`/v1/chat/completions` y por `/v1/messages` y comparando totales.
+
+(El historial de la rama conserva una versión traductora Anthropic<->OpenAI
+por si algún día el upstream no tuviera modo Anthropic.)
 
 ## Batería de pruebas (dificultad creciente)
 

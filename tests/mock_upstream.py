@@ -39,6 +39,64 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b"{}")
         received_model = body.get("model", "unknown")
 
+        # Modo Anthropic (/v1/messages): para probar anthropic_proxy (claude code).
+        # El request debe llegar SIN traducir: formato Anthropic puro.
+        if self.path.rstrip("/").endswith("/messages"):
+            assert isinstance(body.get("system"), (str, list)), "system no llegó en formato Anthropic"
+            sys_blocks = body.get("system") if isinstance(body.get("system"), list) else []
+            assert any("cache_control" in b for b in sys_blocks), "cache_control fue eliminado (no es passthrough)"
+            if body.get("tools"):
+                assert "input_schema" in body["tools"][0], "tools llegaron traducidos a OpenAI"
+            anth_usage = {
+                "input_tokens": 834,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 400,
+                "output_tokens": 567,
+            }
+            if body.get("stream"):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                events = [
+                    ("message_start", {"message": {
+                        "id": "msg_mock1", "type": "message", "role": "assistant",
+                        "model": received_model, "content": [], "stop_reason": None,
+                        "stop_sequence": None,
+                        "usage": dict(anth_usage, output_tokens=1)}}),
+                    ("content_block_start", {"index": 0,
+                                             "content_block": {"type": "text", "text": ""}}),
+                    ("content_block_delta", {"index": 0,
+                                             "delta": {"type": "text_delta", "text": "Hola"}}),
+                    ("content_block_delta", {"index": 0,
+                                             "delta": {"type": "text_delta", "text": " mundo"}}),
+                    ("content_block_stop", {"index": 0}),
+                    ("message_delta", {"delta": {"stop_reason": "end_turn",
+                                                 "stop_sequence": None},
+                                       "usage": anth_usage}),
+                    ("message_stop", {}),
+                ]
+                for t, d in events:
+                    d = dict(d)
+                    d["type"] = t  # el API real de Anthropic también lo duplica en data
+                    self.wfile.write(f"event: {t}\ndata: {json.dumps(d)}\n\n".encode())
+                    self.wfile.flush()
+                return
+            resp = {
+                "id": "msg_mock1", "type": "message", "role": "assistant",
+                "model": received_model,
+                "content": [{"type": "text", "text": "Hola mundo"}],
+                "stop_reason": "end_turn", "stop_sequence": None,
+                "usage": anth_usage,
+            }
+            out = json.dumps(resp).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            return
+
         # Soporte para Responses API (/v1/responses) usado por codex
         if self.path.rstrip("/").endswith("/responses"):
             if "stream_options" in body:
