@@ -75,6 +75,24 @@ sin tocar tu configuración global:
 - **`pi`**: `--agent-dir` aislado con `models.json` generado dinámicamente
 - **`opencode`**: `OPENCODE_CONFIG` aislado con `opencode.json` generado dinámicamente
 - **`cline`**: `--config` aislado autenticado contra el proxy como proveedor `openai`
+- **`claude-code`** (fase 2): `ANTHROPIC_BASE_URL` + `ANTHROPIC_MODEL` apuntando al
+  `proxy/anthropic_proxy.py`, que traduce el protocolo Messages de Anthropic
+  (claude code no habla OpenAI) hacia el mismo upstream y registra el mismo
+  `usage` en `usage.jsonl`. Verificado con `tests/test_anthropic_proxy.py`.
+
+### claude code: por qué necesita un segundo proxy
+
+Los cuatro harness anteriores hablan OpenAI (chat completions / responses), así
+que el proxy es un passthrough que solo reescribe el campo `model`. Claude Code
+habla el protocolo **Anthropic Messages** (`/v1/messages`, `x-api-key`,
+eventos SSE propios, bloques `tool_use`, `cache_control`), por lo que el
+proxy-traductor convierte en ambas direcciones y también en streaming:
+
+  claude code --(/v1/messages, Anthropic)--> anthropic_proxy --(/v1/chat/completions, OpenAI)--> upstream
+
+El `usage` registrado sigue siendo el crudo del upstream (formato OpenAI,
+incluidos los tokens cacheados), de modo que `runner/analyze.py` funciona sin
+cambios con los cinco harnesses.
 
 ## Batería de pruebas (dificultad creciente)
 

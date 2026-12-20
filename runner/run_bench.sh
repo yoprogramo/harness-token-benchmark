@@ -16,13 +16,19 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/runner/load_env.sh"
 
-HARNESS="${HARNESS:?export HARNESS=codex|pi|opencode|cline}"
+HARNESS="${HARNESS:?export HARNESS=codex|pi|opencode|cline|claude-code}"
 TASK="${TASK:-task-1-bugfix}"
 RUNS="${RUNS:-3}"
 PORT="${PORT:-8099}"
 MODEL="${MODEL:?Define MODEL_API_ID en .env (o export MODEL=...)}"
 UPSTREAM_BASE="${UPSTREAM_BASE:?Define MODEL_API_URL en .env (o export UPSTREAM_BASE=...)}"
 UPSTREAM_API_KEY="${UPSTREAM_API_KEY:?Define MODEL_API_TOKEN en .env (o export UPSTREAM_API_KEY=...)}"
+
+# claude code habla el protocolo Anthropic Messages: usa el proxy-traductor
+case "$HARNESS" in
+  claude-code) PROXY_SCRIPT="$ROOT/proxy/anthropic_proxy.py" ;;
+  *)           PROXY_SCRIPT="$ROOT/proxy/token_proxy.py" ;;
+esac
 
 mkdir -p "$ROOT/runs"
 
@@ -84,6 +90,10 @@ EOF
       cline auth -p openai -k cline -m "$MODEL" -b "http://127.0.0.1:$PORT/v1" \
         --config "$cfg_dir" >/dev/null 2>&1 || true
       ;;
+    claude-code)
+      # sin ficheros de config: se configura por variables de entorno en run_harness
+      true
+      ;;
   esac
 }
 
@@ -114,8 +124,22 @@ run_harness() { # $1=ws  $2=prompt_file  $3=cfg_dir
     cline)
       cline -y -c "$ws" --config "$cfg_dir" -P openai -k cline -m "$MODEL" "$(cat "$prompt")"
       ;;
+    claude-code)
+      (cd "$ws" && \
+        ANTHROPIC_BASE_URL="http://127.0.0.1:$PORT" \
+        ANTHROPIC_AUTH_TOKEN="claude-code" \
+        ANTHROPIC_API_KEY="claude-code" \
+        ANTHROPIC_MODEL="$MODEL" \
+        ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL" \
+        ANTHROPIC_DEFAULT_HAIKU_MODEL="$MODEL" \
+        ANTHROPIC_DEFAULT_OPUS_MODEL="$MODEL" \
+        CLAUDE_CONFIG_DIR="$cfg_dir" \
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+        DISABLE_TELEMETRY=1 \
+        claude -p "$(cat "$prompt")" --dangerously-skip-permissions --verbose)
+      ;;
     *)
-      echo "HARNESS='$HARNESS' no soportado (usa: codex, pi, opencode, cline)" >&2
+      echo "HARNESS='$HARNESS' no soportado (usa: codex, pi, opencode, cline, claude-code)" >&2
       exit 2
       ;;
   esac
@@ -141,7 +165,7 @@ for current_task in $(list_tasks); do
     LOG_FILE="$ws/usage.jsonl" LISTEN_PORT="$PORT" \
       MODEL_API_ID="$MODEL" FORCE_MODEL=1 \
       UPSTREAM_BASE="$UPSTREAM_BASE" UPSTREAM_API_KEY="$UPSTREAM_API_KEY" \
-      python3 "$ROOT/proxy/token_proxy.py" &
+      python3 "$PROXY_SCRIPT" &
     proxy=$!
     trap 'kill "$proxy" 2>/dev/null || true' EXIT
     sleep 1
