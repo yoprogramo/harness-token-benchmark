@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
-LOG="$ROOT/tests/usage_test.jsonl"
+LOG="$(mktemp -t usage_test.XXXXXX.jsonl)"
 rm -f "$LOG"
 
 FORCED_MODEL="test-org/forced-model-from-env"
@@ -14,11 +14,12 @@ FORCED_MODEL="test-org/forced-model-from-env"
 python3 tests/mock_upstream.py & MOCK=$!
 LISTEN_PORT=8081 \
   MODEL_API_URL=http://localhost:9100/v1/chat/completions \
+  MODEL_ANTHROPIC_URL=http://127.0.0.1:1/anthropic-no-debe-usarse \
   MODEL_API_TOKEN=sk-test \
   MODEL_API_ID="$FORCED_MODEL" \
   LOG_FILE="$LOG" \
   python3 proxy/token_proxy.py & PROXY=$!
-trap "kill $MOCK $PROXY 2>/dev/null" EXIT
+trap "kill $MOCK $PROXY 2>/dev/null; rm -f '$LOG'" EXIT
 sleep 1
 
 # 1) GET /v1/models debe anunciar el modelo de MODEL_API_ID
