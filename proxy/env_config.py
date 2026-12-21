@@ -38,10 +38,10 @@ def load_dotenv(env_path: pathlib.Path | None = None) -> dict[str, str]:
 
 
 def resolve_upstream_url(configured_url: str, request_path: str) -> str:
-    """Resuelve la URL final de upstream evitando duplicar /v1 o /chat/completions.
+    """Resuelve la URL final de upstream evitando duplicar /v1, /chat/completions o /messages.
 
     Soporta tanto URLs base (https://openrouter.ai/api/v1) como endpoints completos
-    (https://api.example.com/v1/chat/completions).
+    (https://api.example.com/v1/chat/completions o https://api.example.com/v1/messages).
     """
     base_raw = configured_url.strip().rstrip("/")
     req_split = urlsplit(request_path)
@@ -50,11 +50,17 @@ def resolve_upstream_url(configured_url: str, request_path: str) -> str:
         req_path = "/" + req_path
     query = req_split.query
 
-    # Si MODEL_API_URL apunta directamente al endpoint /chat/completions:
+    # Si la URL apunta directamente al endpoint /chat/completions:
     if base_raw.endswith("/chat/completions"):
         if req_path in ("/v1/chat/completions", "/chat/completions"):
             return f"{base_raw}?{query}" if query else base_raw
         base_raw = base_raw[: -len("/chat/completions")].rstrip("/")
+
+    # Si la URL apunta directamente al endpoint Anthropic /messages:
+    if base_raw.endswith("/messages"):
+        if req_path in ("/v1/messages", "/messages"):
+            return f"{base_raw}?{query}" if query else base_raw
+        base_raw = base_raw[: -len("/messages")].rstrip("/")
 
     # Evitar /v1/v1/... cuando base termina en /v1 y request_path empieza por /v1
     if base_raw.endswith("/v1") and (req_path == "/v1" or req_path.startswith("/v1/")):
@@ -77,11 +83,17 @@ def get_model_config(env_path: pathlib.Path | None = None) -> dict[str, object]:
         or os.environ.get("MODEL_API_URL")
         or "http://localhost:9100/v1"
     ).strip()
+    anthropic_url = (
+        os.environ.get("ANTHROPIC_UPSTREAM_BASE")
+        or os.environ.get("MODEL_ANTHROPIC_URL")
+        or api_url
+    ).strip()
     model_id = (os.environ.get("MODEL_API_ID") or os.environ.get("MODEL") or "").strip()
     force_model = os.environ.get("FORCE_MODEL", "1").strip().lower() not in ("0", "false", "no")
     return {
         "api_token": api_token,
         "api_url": api_url,
+        "anthropic_url": anthropic_url,
         "model_id": model_id,
         "force_model": force_model,
     }

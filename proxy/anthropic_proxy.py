@@ -27,8 +27,12 @@ Endpoints servidos:
   GET  /v1/models                -> lista Anthropic-style con MODEL_API_ID
 
 Env (se cargan automáticamente desde .env si no están exportadas):
-  LISTEN_PORT, MODEL_API_URL, MODEL_API_TOKEN, MODEL_API_ID, FORCE_MODEL,
-  LOG_FILE  (mismos significados que en token_proxy.py)
+  LISTEN_PORT            (default 8081)
+  MODEL_ANTHROPIC_URL    (o ANTHROPIC_UPSTREAM_BASE; si falta, cae a MODEL_API_URL)
+  MODEL_API_TOKEN        (o UPSTREAM_API_KEY; obligatorio)
+  MODEL_API_ID           (o MODEL; opcional, si se define fuerza el modelo final)
+  FORCE_MODEL            (default 1; 0 para no reescribir el campo model)
+  LOG_FILE               (default ./usage.jsonl)
 
 Nota de honestidad métrica: el usage llega contado por el propio motor en
 formato Anthropic (input_tokens excluye los cacheados; OpenAI los incluye en
@@ -52,7 +56,7 @@ from env_config import get_model_config, resolve_upstream_url
 
 CFG = get_model_config()
 LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "8081"))
-UPSTREAM_URL = str(CFG["api_url"])
+UPSTREAM_URL = str(CFG["anthropic_url"])
 UPSTREAM_API_KEY = str(CFG["api_token"])
 MODEL_API_ID = str(CFG["model_id"])
 FORCE_MODEL = bool(CFG["force_model"])
@@ -139,10 +143,7 @@ def _harness_from_headers(headers) -> str:
 
 
 def _upstream_messages_url() -> str:
-    base = UPSTREAM_URL.strip().rstrip("/")
-    if base.endswith("/chat/completions"):
-        base = base[: -len("/chat/completions")]
-    return resolve_upstream_url(base, "/v1/messages")
+    return resolve_upstream_url(UPSTREAM_URL, "/v1/messages")
 
 
 class Handler(BaseHTTPRequestHandler):

@@ -41,11 +41,14 @@ def setup():
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
     env = dict(os.environ,
                LISTEN_PORT=str(PROXY_PORT),
-               MODEL_API_URL=f"http://127.0.0.1:{UPSTREAM_PORT}/v1",
+               MODEL_API_URL="http://127.0.0.1:1/openai-no-debe-usarse",
+               MODEL_ANTHROPIC_URL=f"http://127.0.0.1:{UPSTREAM_PORT}/v1/messages",
                MODEL_API_TOKEN="mock-key",
                MODEL_API_ID="mock-model",
                FORCE_MODEL="1",
                LOG_FILE=LOG)
+    env.pop("UPSTREAM_BASE", None)
+    env.pop("ANTHROPIC_UPSTREAM_BASE", None)
     procs.append(subprocess.Popen(
         [PY, os.path.join(ROOT, "proxy", "anthropic_proxy.py")],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
@@ -173,7 +176,27 @@ def test_log():
     print("OK  usage.jsonl: usage Anthropic normalizado a OpenAI + crudo preservado")
 
 
+def test_url_resolution():
+    sys.path.insert(0, os.path.join(ROOT, "proxy"))
+    from env_config import resolve_upstream_url
+
+    assert resolve_upstream_url(
+        "https://api.example.com/v1/messages", "/v1/messages"
+    ) == "https://api.example.com/v1/messages"
+    assert resolve_upstream_url(
+        "https://api.example.com/anthropic/messages", "/v1/messages"
+    ) == "https://api.example.com/anthropic/messages"
+    assert resolve_upstream_url(
+        "https://api.example.com/v1", "/v1/messages"
+    ) == "https://api.example.com/v1/messages"
+    assert resolve_upstream_url(
+        "https://api.example.com/v1/chat/completions", "/v1/messages"
+    ) == "https://api.example.com/v1/messages"
+    print("OK  resolve_upstream_url: MODEL_ANTHROPIC_URL sin duplicar rutas")
+
+
 def main():
+    test_url_resolution()
     setup()
     try:
         test_no_stream()

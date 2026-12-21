@@ -21,14 +21,20 @@ TASK="${TASK:-task-1-bugfix}"
 RUNS="${RUNS:-3}"
 PORT="${PORT:-8099}"
 MODEL="${MODEL:?Define MODEL_API_ID en .env (o export MODEL=...)}"
-UPSTREAM_BASE="${UPSTREAM_BASE:?Define MODEL_API_URL en .env (o export UPSTREAM_BASE=...)}"
 UPSTREAM_API_KEY="${UPSTREAM_API_KEY:?Define MODEL_API_TOKEN en .env (o export UPSTREAM_API_KEY=...)}"
 
 # claude code habla el protocolo Anthropic Messages: proxy propio (passthrough
-# si el upstream sirve /v1/messages en modo Anthropic)
+# si el upstream sirve /v1/messages en modo Anthropic) y URL independiente
+# (MODEL_ANTHROPIC_URL, con fallback a MODEL_API_URL) para no entrar en conflicto.
 case "$HARNESS" in
-  claude-code) PROXY_SCRIPT="$ROOT/proxy/anthropic_proxy.py" ;;
-  *)           PROXY_SCRIPT="$ROOT/proxy/token_proxy.py" ;;
+  claude-code)
+    PROXY_SCRIPT="$ROOT/proxy/anthropic_proxy.py"
+    ANTHROPIC_UPSTREAM_BASE="${ANTHROPIC_UPSTREAM_BASE:?Define MODEL_ANTHROPIC_URL (o MODEL_API_URL) en .env}"
+    ;;
+  *)
+    PROXY_SCRIPT="$ROOT/proxy/token_proxy.py"
+    UPSTREAM_BASE="${UPSTREAM_BASE:?Define MODEL_API_URL en .env (o export UPSTREAM_BASE=...)}"
+    ;;
 esac
 
 mkdir -p "$ROOT/runs"
@@ -163,10 +169,19 @@ for current_task in $(list_tasks); do
 
     prepare_harness_config "$cfg_dir"
 
-    LOG_FILE="$ws/usage.jsonl" LISTEN_PORT="$PORT" \
-      MODEL_API_ID="$MODEL" FORCE_MODEL=1 \
-      UPSTREAM_BASE="$UPSTREAM_BASE" UPSTREAM_API_KEY="$UPSTREAM_API_KEY" \
-      python3 "$PROXY_SCRIPT" &
+    if [[ "$HARNESS" == "claude-code" ]]; then
+      LOG_FILE="$ws/usage.jsonl" LISTEN_PORT="$PORT" \
+        MODEL_API_ID="$MODEL" FORCE_MODEL=1 \
+        ANTHROPIC_UPSTREAM_BASE="$ANTHROPIC_UPSTREAM_BASE" \
+        MODEL_ANTHROPIC_URL="$ANTHROPIC_UPSTREAM_BASE" \
+        UPSTREAM_API_KEY="$UPSTREAM_API_KEY" \
+        python3 "$PROXY_SCRIPT" &
+    else
+      LOG_FILE="$ws/usage.jsonl" LISTEN_PORT="$PORT" \
+        MODEL_API_ID="$MODEL" FORCE_MODEL=1 \
+        UPSTREAM_BASE="$UPSTREAM_BASE" UPSTREAM_API_KEY="$UPSTREAM_API_KEY" \
+        python3 "$PROXY_SCRIPT" &
+    fi
     proxy=$!
     trap 'kill "$proxy" 2>/dev/null || true' EXIT
     sleep 1

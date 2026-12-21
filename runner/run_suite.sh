@@ -17,11 +17,14 @@ RUNS="${RUNS:-3}"
 PORT="${PORT:-8099}"
 
 echo "=== Benchmark suite ==="
-echo "Modelo (.env): ${MODEL:-(sin definir)}"
-echo "Upstream:      ${UPSTREAM_BASE:-(sin definir)}"
-echo "Harnesses:     $HARNESSES"
-echo "Tareas:        $TASKS"
-echo "Runs/combo:    $RUNS"
+echo "Modelo (.env):      ${MODEL:-(sin definir)}"
+echo "Upstream OpenAI:    ${UPSTREAM_BASE:-(sin definir)}"
+if [[ -n "${MODEL_ANTHROPIC_URL:-}" || "$HARNESSES" == *claude-code* ]]; then
+  echo "Upstream Anthropic: ${ANTHROPIC_UPSTREAM_BASE:-(sin definir)}"
+fi
+echo "Harnesses:          $HARNESSES"
+echo "Tareas:             $TASKS"
+echo "Runs/combo:         $RUNS"
 echo ""
 
 for h in $HARNESSES; do

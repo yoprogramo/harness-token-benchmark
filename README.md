@@ -46,6 +46,8 @@ Copia `.env.example` a `.env` y define las variables `MODEL_*`:
 ```env
 MODEL_API_TOKEN=sk-...
 MODEL_API_URL=https://api.example.com/v1/chat/completions
+# Opcional: URL específica para anthropic_proxy.py (claude-code); si se omite usa MODEL_API_URL
+MODEL_ANTHROPIC_URL=https://api.example.com/v1/messages
 MODEL_API_ID=org/modelo-ejemplo
 
 # Opcional: tarifas $/Mtok para runner/analyze.py (pon 0 para modelos locales)
@@ -54,9 +56,10 @@ MODEL_API_ID=org/modelo-ejemplo
 # MODEL_PRICE_OUTPUT=15.0
 ```
 
-> `MODEL_API_URL` acepta tanto la URL completa del endpoint
-> (`https://.../v1/chat/completions`) como una URL base (`https://.../v1`).
-> El proxy normaliza la ruta para no duplicar `/v1` ni `/chat/completions`.
+> `MODEL_API_URL` y `MODEL_ANTHROPIC_URL` aceptan tanto la URL completa del
+> endpoint (`https://.../v1/chat/completions`, `https://.../v1/messages`) como
+> una URL base (`https://.../v1`). Cada proxy normaliza la ruta para no duplicar
+> `/v1`, `/chat/completions` ni `/messages`.
 
 ### Setup único
 
@@ -89,8 +92,10 @@ también es un passthrough:
 
   claude code --(/v1/messages, Anthropic)--> anthropic_proxy --(/v1/messages, Anthropic)--> upstream
 
-Requisito: `MODEL_API_URL` debe apuntar a un upstream que sirva `/v1/messages`.
-El proxy fuerza `MODEL_API_ID`, sustituye la key del harness por
+Requisito: `MODEL_ANTHROPIC_URL` (o `MODEL_API_URL` como fallback si comparten
+host/base) debe apuntar a un upstream que sirva `/v1/messages`. Tener
+`MODEL_ANTHROPIC_URL` separada permite mantener ambos endpoints en `.env` sin
+conflictos. El proxy fuerza `MODEL_API_ID`, sustituye la key del harness por
 `MODEL_API_TOKEN` y registra el `usage` Anthropic que reporta el motor,
 normalizado al esquema OpenAI que ya consumen los demás harness y
 `runner/analyze.py` (el crudo se guarda en `usage_anthropic`).
