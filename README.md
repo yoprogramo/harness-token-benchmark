@@ -100,6 +100,18 @@ conflictos. El proxy fuerza `MODEL_API_ID`, sustituye la key del harness por
 normalizado al esquema OpenAI que ya consumen los demás harness y
 `runner/analyze.py` (el crudo se guarda en `usage_anthropic`).
 
+Otra pieza crítica para claude code: la **ventana de contexto**. Claude Code no
+reconoce IDs de modelos no-Claude y asume 1M de ventana, con lo que compacta
+demasiado tarde y desborda la ventana real del motor. Define en `.env`:
+
+    MODEL_CONTEXT_TOKENS=<ventana real que sirve tu motor, en tokens>
+
+`run_bench.sh` la exporta como `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (para un ID
+desconocido sin `[1m]`, se aplica por sí sola, según
+https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id).
+Sin esto, los runs de claude code pueden fallar de forma sistemática sin que
+sea culpa del harness.
+
 Nota métrica: Anthropic cuenta `input_tokens` excluyendo los cacheados y
 OpenAI los incluye en `prompt_tokens`; la normalización los cuadra, pero antes
 de publicar números conviene calibrar enviando la misma petición por
