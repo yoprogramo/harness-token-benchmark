@@ -23,6 +23,15 @@ PORT="${PORT:-8099}"
 MODEL="${MODEL:?Define MODEL_API_ID en .env (o export MODEL=...)}"
 UPSTREAM_API_KEY="${UPSTREAM_API_KEY:?Define MODEL_API_TOKEN en .env (o export UPSTREAM_API_KEY=...)}"
 
+# Fallar rápido si falta pytest y exponer su directorio (.venv/bin) a los harnesses
+# para que puedan ejecutar `pytest` / `python -m pytest` sin perder tokens buscándolo.
+PYTEST="$(resolve_pytest)"
+export PYTEST
+PYTEST_DIR="$(dirname "$PYTEST")"
+if [[ "$PYTEST_DIR" != "/usr/bin" && "$PYTEST_DIR" != "/bin" && ":$PATH:" != *":$PYTEST_DIR:"* ]]; then
+  export PATH="$PYTEST_DIR:$PATH"
+fi
+
 # claude code habla el protocolo Anthropic Messages: proxy propio (passthrough
 # si el upstream sirve /v1/messages en modo Anthropic) y URL independiente
 # (MODEL_ANTHROPIC_URL, con fallback a MODEL_API_URL) para no entrar en conflicto.
@@ -190,25 +199,40 @@ for current_task in $(list_tasks); do
     harness_ok=true
     run_harness "$ws" "$ROOT/tasks/$current_task/prompt.md" "$cfg_dir" || harness_ok=false
     ok=false
-    bash "$ROOT/tasks/$current_task/validate.sh" "$ws" >/dev/null 2>&1 && ok=true
+    if bash "$ROOT/tasks/$current_task/validate.sh" "$ws" >"$ws/validate.log" 2>&1; then
+      ok=true
+    elif [[ -s "$ws/validate.log" ]]; then
+      sed 's/^/  [validate] /' "$ws/validate.log" >&2
+    fi
     wall=$(( $(date +%s) - t0 ))
     kill "$proxy" 2>/dev/null || true
     trap - EXIT
 
     python3 - "$ROOT/runs/results.jsonl" "$HARNESS" "$current_task" "$run" "$MODEL" "$harness_ok" "$ok" "$wall" <<'EOF'
-import json, sys
+import json, pathlib, sys
 out, harness, task, run, model, h_ok, ok, wall = sys.argv[1:]
+run_i = int(run)
 row = {
     "harness": harness,
     "task": task,
-    "run": int(run),
+    "run": run_i,
     "model": model,
     "harness_exit": h_ok == "true",
     "ok": ok == "true",
     "wall_s": int(wall),
 }
-with open(out, "a", encoding="utf-8") as f:
-    f.write(json.dumps(row, ensure_ascii=False) + "\n")
+p = pathlib.Path(out)
+rows = []
+if p.exists():
+    for line in p.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        prev = json.loads(line)
+        if (prev.get("harness"), prev.get("task"), prev.get("run")) == (harness, task, run_i):
+            continue
+        rows.append(prev)
+rows.append(row)
+p.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
 EOF
     echo "[$HARNESS/$current_task/run$run] model=$MODEL ok=$ok wall=${wall}s"
   done
