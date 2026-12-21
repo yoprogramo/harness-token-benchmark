@@ -37,6 +37,15 @@ case "$HARNESS" in
     ;;
 esac
 
+# Preflight: si pytest no está disponible, validate.sh falla EN SILENCIO y
+# todos los runs salen 0 aunque el código esté perfecto. (La primera ronda de
+# claude-code dio un 0/15 fantasma exactamente por esto.)
+if ! resolve_pytest >/dev/null 2>&1; then
+  echo "ERROR: pytest no está disponible; validate.sh fallaría en silencio y todos los runs contarían como fallidos." >&2
+  echo "Arréglalo con: uv venv .venv && uv pip install pytest --python .venv/bin/python (o export PYTEST=/ruta/a/pytest)" >&2
+  exit 1
+fi
+
 mkdir -p "$ROOT/runs"
 
 list_tasks() {

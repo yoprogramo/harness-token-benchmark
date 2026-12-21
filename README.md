@@ -109,8 +109,13 @@ demasiado tarde y desborda la ventana real del motor. Define en `.env`:
 `run_bench.sh` la exporta como `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (para un ID
 desconocido sin `[1m]`, se aplica por sí sola, según
 https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id).
-Sin esto, los runs de claude code pueden fallar de forma sistemática sin que
-sea culpa del harness.
+Sin esto, claude code compacta tarde y puede desbordar la ventana real del motor.
+
+Y la lección que de verdad costó un 0/15 fantasma: el **entorno de validación**.
+Si `resolve_pytest` no encuentra pytest, `validate.sh` falla en silencio y todos
+los runs cuentan como fallidos aunque el código esté bien. La primera ronda de
+claude code dio 0/15 por exactamente esto. `run_bench.sh` hace ahora un
+preflight y aborta con un mensaje claro si pytest no está disponible.
 
 Nota métrica: Anthropic cuenta `input_tokens` excluyendo los cacheados y
 OpenAI los incluye en `prompt_tokens`; la normalización los cuadra, pero antes
